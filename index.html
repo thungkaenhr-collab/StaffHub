@@ -113,7 +113,7 @@ details.selfreg summary{cursor:pointer;color:var(--mut);font-size:14px;text-alig
 details.selfreg summary::-webkit-details-marker{display:none}
 details.selfreg[open] summary{color:var(--ink);font-weight:600}
 /* back-office */
-@media (min-width:900px){body.wide #app,body.wide .tabs .in,body.wide .palette .in{max-width:1100px}body.wide .gridwrap{max-height:70vh}}
+@media (min-width:900px){body.wide #app,body.wide .tabs .in,body.wide .palette .in{max-width:1440px}body.wide .gridwrap{max-height:70vh}}
 table.bal{width:100%;border-collapse:collapse;font-size:13px;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 table.bal th,table.bal td{padding:7px 8px;border-bottom:1px solid #f1ece5;text-align:center;white-space:nowrap}
 table.bal th:first-child,table.bal td:first-child{text-align:left}
@@ -187,6 +187,15 @@ table.roster{border-collapse:separate;border-spacing:0;font-size:12.5px}
 .roster td.offc{font-weight:500;color:#6f665e;font-size:11.5px}
 .palette .bar{display:flex;align-items:center;gap:8px;margin-top:7px;font-size:12.5px}
 body.has-pal #app{padding-bottom:230px}
+/* คอม/แท็บเล็ต: ใช้ความกว้างจอให้เต็มขึ้น (ตารางเห็นครบทั้งเดือน) */
+@media (min-width:900px){
+  #app,.tabs .in,.palette .in{max-width:1240px}
+  main{padding:8px 24px}
+  .ov{align-items:center}
+  .sheet{max-width:640px;border-radius:18px}
+  table.roster{width:100%}
+}
+@media (min-width:1400px){#app,.tabs .in,.palette .in{max-width:1440px}}
 /* payslip */
 .money{font-variant-numeric:tabular-nums;font-weight:600}
 .payrow{display:grid;grid-template-columns:1fr 130px;gap:8px;align-items:center;margin-top:7px}
@@ -567,11 +576,12 @@ VIEWS.schedule = async v => {
   S.R = R;
   const opts = group ? shops.filter(sh => !inGroup(sh) || sh === S.schedShop) : shops;
   v.innerHTML = `${opts.length > 1 ? `<select id="schShop" style="margin-bottom:6px">${opts.map(s => `<option value="${esc(s)}" ${s === S.schedShop ? 'selected' : ''}>${esc(group && s === S.schedShop ? R.shops.join(' · ') : s)}</option>`).join('')}</select>` : group ? `<div class="mut small" style="margin:0 2px 6px">ตารางรวม ${esc(R.shops.join(' · '))}</div>` : ''}
-    <div class="weekbar"><button class="btn sm" id="sPrev">‹</button><div class="grow">${periodTxt(S.sPeriod)}</div><button class="btn sm" id="sNext">›</button></div>
+    <div class="weekbar"><button class="btn sm" id="sPrev">‹</button><div class="grow">${periodTxt(S.sPeriod)}</div><button class="btn sm" id="sNext">›</button>${R.employees.length ? '<button class="btn sm" id="sPrint" title="พิมพ์ตาราง">🖨️ พิมพ์</button>' : ''}</div>
     ${R.employees.length ? gridHtml(R, null, false, S.me.emp_id) : '<div class="empty">ยังไม่มีตารางเดือนนี้</div>'}${legendHtml()}`;
   const gw = $('#gw'); if (gw) { const td = gw.querySelector('thead th.td'); if (td) gw.scrollLeft = Math.max(0, td.offsetLeft - 110); }
   $('#sPrev').onclick = () => { S.sPeriod = shiftPeriod(S.sPeriod, -1); go(); };
   $('#sNext').onclick = () => { S.sPeriod = shiftPeriod(S.sPeriod, 1); go(); };
+  const sp = $('#sPrint'); if (sp) sp.onclick = () => printRoster(R);
   const sel = $('#schShop'); if (sel) sel.onchange = () => { S.schedShop = sel.value; go(); };
   v.querySelectorAll('.roster td[data-k]').forEach(td => td.onclick = () => {
     const c = td.dataset.code; const [eid, d] = td.dataset.k.split('|');
@@ -860,13 +870,14 @@ MG.roster = async v => {
   S.R = R;
   const discard = fn => () => { if (Object.keys(S.pend).length && !confirm('มีช่องที่ยังไม่บันทึก ทิ้งการแก้ไขนี้?')) return; S.pend = {}; fn(); go(); };
   v.innerHTML = `${group ? `<div class="paysum small" style="margin:0 0 8px">📋 ตารางรวม <b>${esc(R.shops.join(' · '))}</b> — พนักงานวิ่งช่วยกันได้ แก้ช่องไหนจะบันทึกที่ร้านของคนนั้นให้เอง</div>` : ''}
-    <div class="weekbar"><button class="btn sm" id="rPrev">‹</button><div class="grow">${periodTxt(S.rPeriod)}</div><button class="btn sm" id="rNext">›</button></div>
+    <div class="weekbar"><button class="btn sm" id="rPrev">‹</button><div class="grow">${periodTxt(S.rPeriod)}</div><button class="btn sm" id="rNext">›</button><button class="btn sm" id="rPrint2" title="พิมพ์ตาราง">🖨️ พิมพ์</button></div>
     <div id="gridBox"></div>${legendHtml()}
     <p class="hint"><b>วิธีจัด:</b> เลือกรหัสด้านล่าง แล้วแตะช่องที่ต้องการ · แตะ<b>ชื่อพนักงาน</b>เพื่อเติมรหัสนั้นให้ทุกช่องที่ยังว่างในแถว · ไม่ได้เลือกรหัสแล้วแตะช่อง = ใส่เวลาพิเศษหรือหมายเหตุ</p>
     <div class="acts"><button class="btn" id="rPrint">🖨️ พิมพ์ตาราง</button><button class="btn" id="rPub">📣 แจ้งพนักงานว่าตารางเดือนนี้อัปเดต</button></div>`;
   $('#rPrev').onclick = discard(() => { S.rPeriod = shiftPeriod(S.rPeriod, -1); });
   $('#rNext').onclick = discard(() => { S.rPeriod = shiftPeriod(S.rPeriod, 1); });
-  $('#rPrint').onclick = () => printRoster(S.R);
+  const doPrint = () => { if (Object.keys(S.pend).length) return toast('มีช่องที่ยังไม่บันทึก กด "บันทึก" ก่อนพิมพ์'); printRoster(S.R); };
+  $('#rPrint').onclick = doPrint; $('#rPrint2').onclick = doPrint;
   $('#rPub').onclick = () => {
     if (Object.keys(S.pend).length) return toast('บันทึกตารางก่อนส่งแจ้งเตือน');
     const shopsPub = group ? R.editable : [S.mgShop];
