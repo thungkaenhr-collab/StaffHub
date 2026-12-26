@@ -56,7 +56,7 @@ h3:first-child{margin-top:6px}
 .datehead{display:flex;align-items:baseline;gap:8px;margin:14px 2px 6px}
 .datehead b{font-size:15px}
 .datehead.today b{color:var(--acc)}
-.tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.97);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom);z-index:5}
+.tabs{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom);z-index:5}
 .tabs .in{display:flex;max-width:560px;width:100%}
 .tabs button{flex:1;border:0;background:none;padding:8px 0 9px;font-size:11.5px;color:var(--mut);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:1px;position:relative}
 .tabs button .ic{font-size:19px;line-height:1.2;filter:grayscale(1);opacity:.65}
@@ -151,7 +151,9 @@ table.roster{border-collapse:separate;border-spacing:0;font-size:12.5px}
 .roster .we span{color:var(--acc)}
 .roster th.hol{background:#fbe0dd}
 .roster th.td{box-shadow:inset 0 -3px 0 var(--acc)}
-.roster .wk{border-left:2px solid #dcd3c7}
+.roster .wk{border-left:3px solid #8a7e72} /* เส้นแบ่งสัปดาห์ (เริ่มวันจันทร์) */
+.roster th.om{color:#b3a99e;background:#f6f3ef}
+.roster td.om{opacity:.55}
 .roster td{font-weight:600;position:relative}
 .roster.edit td,.roster.edit th.nm{cursor:pointer}
 .roster td.pend{outline:2px solid var(--acc);outline-offset:-2px}
@@ -620,7 +622,8 @@ function gridHtml(R, pend, editable, meId) {
   const wt = {}; (R.pending || []).forEach(x => { const k = x.emp_id + '|' + x.date; wt[k] = (wt[k] ? wt[k] + ' · ' : '') + x.text; });
   const eff = k => pend && k in pend ? (pend[k] ? { code: pend[k], pend: 1 } : null) : saved[k];
   const isClosed = d => closed.includes(dObj(d).getUTCDay());
-  const dcls = d => `${dObj(d).getUTCDay() === 1 ? 'wk' : ''} ${isClosed(d) ? 'closed' : ''}`;
+  const mF = R.mFrom || R.from, mT = R.mTo || R.to;
+  const dcls = d => `${dObj(d).getUTCDay() === 1 ? 'wk' : ''} ${isClosed(d) ? 'closed' : ''} ${d < mF || d > mT ? 'om' : ''}`; // om = วันของเดือนก่อน/ถัดไป
   const head = days.map(d => {
     const wd = dObj(d).getUTCDay();
     return `<th class="${dcls(d)} ${wd === 0 || wd === 6 ? 'we' : ''} ${H[d] ? 'hol' : ''} ${d === t ? 'td' : ''}" title="${esc(H[d] || (isClosed(d) ? 'ร้านปิด' : ''))}"><span>${TH_D[wd]}</span>${+d.slice(8)}</th>`;
@@ -882,7 +885,7 @@ MG.roster = async v => {
     if (Object.keys(S.pend).length) return toast('บันทึกตารางก่อนส่งแจ้งเตือน');
     const shopsPub = group ? R.editable : [S.mgShop];
     confirmBox('ส่งแจ้งเตือน?', `พนักงานที่มีกะที่ ${esc(shopsPub.join(', '))} เดือน ${periodTxt(S.rPeriod)} จะได้รับข้อความใน LINE`, 'ส่งแจ้งเตือน', 'pri',
-      async () => { let n = 0; for (const sh of shopsPub) n += (await api('publishSchedule', { shop: sh, from: R.from, to: R.to })).sent; toast(`ส่งแจ้งเตือนถึง ${n} คน`); });
+      async () => { let n = 0; for (const sh of shopsPub) n += (await api('publishSchedule', { shop: sh, from: R.mFrom || R.from, to: R.mTo || R.to })).sent; toast(`ส่งแจ้งเตือนถึง ${n} คน`); });
   };
   drawRoster();
   renderPalette();
@@ -908,7 +911,7 @@ function drawRoster() {
     if (S.paint === null) return toast('เลือกรหัสด้านล่างก่อน แล้วแตะชื่อเพื่อเติมทั้งแถว');
     const eid = th.dataset.row;
     if (S.paint === '' && !confirm('ลบทุกช่องของแถวนี้ในเดือนนี้?')) return;
-    for (let d = S.R.from; d <= S.R.to; d = addDays(d, 1)) {
+    for (let d = S.R.mFrom || S.R.from; d <= (S.R.mTo || S.R.to); d = addDays(d, 1)) {
       const k = eid + '|' + d, cur = k in S.pend ? S.pend[k] : savedCode(k);
       if (S.paint !== '' && closedDay(d)) continue; // วันร้านปิด ข้ามไป
       if (S.paint === '' || !cur) setCell(k, S.paint);
@@ -952,7 +955,8 @@ function fillMonth() {
   if (!R?.employees.length) return toast('ยังไม่มีพนักงาน');
   const savedCode = (e, d) => { const x = savedShift(R, e, d); return x ? x.code : ''; };
   const curCode = (e, d) => { const k = e + '|' + d; return k in S.pend ? S.pend[k] : savedCode(e, d); };
-  const filled = e => { let n = 0; for (let d = R.from; d <= R.to; d = addDays(d, 1)) if (curCode(e, d)) n++; return n; };
+  const MF = R.mFrom || R.from, MT = R.mTo || R.to; // ลงทั้งเดือน = เฉพาะวันในเดือนนี้
+  const filled = e => { let n = 0; for (let d = MF; d <= MT; d = addDays(d, 1)) if (curCode(e, d)) n++; return n; };
   const secs = R.sections || [{ title: '', employees: R.employees }];
   const pick = S.paint && S.codeMap[S.paint]?.kind === 'work' ? S.paint : works[0]?.code;
   const closed = R.closed || [];
@@ -976,7 +980,7 @@ function fillMonth() {
       if (!emps.length) throw new Error('เลือกพนักงานอย่างน้อย 1 คน');
       let n = 0;
       emps.forEach(e => {
-        for (let dt = R.from; dt <= R.to; dt = addDays(dt, 1)) {
+        for (let dt = MF; dt <= MT; dt = addDays(dt, 1)) {
           const wd = dObj(dt).getUTCDay(), k = e + '|' + dt;
           const code = closed.includes(wd) ? d.off : offWd.includes(wd) ? d.off : d.code;
           if (!d.over && curCode(e, dt)) continue;
@@ -1651,10 +1655,11 @@ const Mock = (() => {
     resetLink: p => { const e = E(p.emp_id); e.linked = false; e.invite_code = inv(); return clone(e); },
     getEmployeePay: (p, me) => { if (me.role !== 'admin') fail('เฉพาะแอดมินเท่านั้น'); const e = E(p.emp_id); return { emp_id: p.emp_id, base_salary: e.base_salary || 0, bank_name: e.bank_name || '', bank_account: e.bank_account || '', fixed_pay: e.fixed_pay || '', sso: e.sso === 'TRUE' }; },
     getRoster: (p, me) => {
-      const from = p.period + '-01', to = lastDayOf(p.period), mgr = can(me, p.shop);
+      const mFrom = p.period + '-01', mTo = lastDayOf(p.period), mgr = can(me, p.shop);
+      const from = addDays(mFrom, -((dObj(mFrom).getUTCDay() + 6) % 7)), to = addDays(mTo, (7 - dObj(mTo).getUTCDay()) % 7);
       const sh = shifts.filter(s => (s.shop === p.shop || s.from_shop === p.shop) && s.date >= from && s.date <= to);
       const ids = new Set(sh.map(s => s.emp_id));
-      return { shop: p.shop, period: p.period, from, to, canEdit: mgr, shifts: sh, closed: CLOSED[p.shop] || [],
+      return { shop: p.shop, period: p.period, from, to, mFrom, mTo, canEdit: mgr, shifts: sh, closed: CLOSED[p.shop] || [],
         employees: emps.filter(e => ids.has(e.emp_id) || (e.status === 'active' && e.role !== 'admin' && e.shops.includes(p.shop)))
           .map(e => ({ emp_id: e.emp_id, nickname: e.nickname, name: mgr ? e.name : '', position: e.position, status: e.status })),
         leaves: leaves.filter(l => l.status === 'approved' && l.shop === p.shop && l.start_date <= to && l.end_date >= from).map(l => ({ ...l, type: mgr ? l.type : 'ลา' })),
@@ -1676,7 +1681,7 @@ const Mock = (() => {
         const home = own[0] || (sh.find(s => s.emp_id === e.emp_id) || {}).shop; const sec = sections.find(x => x.shop === home); if (sec) sec.employees.push({ ...e, home }); });
       if (multi.employees.length) sections.push(multi);
       sections.forEach(x => x.employees.sort((a, b) => emps.findIndex(z => z.emp_id === a.emp_id) - emps.findIndex(z => z.emp_id === b.emp_id)));
-      return { group: true, shops: grp, period: p.period, from: parts[0].from, to: parts[0].to, sections, employees: em, shifts: sh,
+      return { group: true, shops: grp, period: p.period, from: parts[0].from, to: parts[0].to, mFrom: parts[0].mFrom, mTo: parts[0].mTo, sections, employees: em, shifts: sh,
         leaves: [].concat(...parts.map(R => R.leaves)), pending: [].concat(...parts.map(R => R.pending)), editable: grp.filter(x => can(me, x)), closed: [] };
     },
     saveCells: (p, me) => {
