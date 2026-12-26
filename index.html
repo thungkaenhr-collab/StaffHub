@@ -401,15 +401,28 @@ const mgrShops = () => S.me.role === 'admin' ? S.config.shops : S.me.shops;
 /* ---------------- API ---------------- */
 async function api(action, payload = {}) {
   if (DEMO) return Mock.call(action, payload);
-  const res = await fetch(CONFIG.API_URL, { method: 'POST', body: JSON.stringify({ action, payload, idToken }) });
-  const j = await res.json();
+  // หมดเวลา 45 วิ → แจ้ง error แทนค้าง "กำลังโหลด"
+  const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 45000);
+  let res;
+  try { res = await fetch(CONFIG.API_URL, { method: 'POST', body: JSON.stringify({ action, payload, idToken }), signal: ac.signal }); }
+  catch (e) { throw new Error(e.name === 'AbortError' ? 'เซิร์ฟเวอร์ตอบช้าเกินไป ลองใหม่อีกครั้ง' : 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (' + e.message + ')'); }
+  finally { clearTimeout(tm); }
+  let j; try { j = await res.json(); } catch (_) { throw new Error('เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ (เช็กว่า Deploy เว็บแอปแบบ "ทุกคน")'); }
   if (!j.ok) { const e = new Error(j.error); e.code = j.code; throw e; }
   return j.data;
 }
+function relogin() {
+  let n = 0; try { n = +sessionStorage.getItem('relogin') || 0; sessionStorage.setItem('relogin', n + 1); } catch (_) {}
+  if (n >= 2) { try { sessionStorage.removeItem('relogin'); } catch (_) {} return renderCenter('🔑', 'เข้าสู่ระบบไม่สำเร็จ', 'ลองปิดหน้านี้แล้วเปิดลิงก์ใหม่ หรือเปิดผ่าน LINE ในมือถือ'); }
+  try { liff.logout(); } catch (_) {}
+  liff.login({ redirectUri: location.origin + location.pathname });
+}
 function handleErr(e) {
   if (e.code === 'AUTH' && !DEMO) {
+    if (typeof liff !== 'undefined' && liff.isInClient && !liff.isInClient()) return relogin(); // เว็บในคอม: ล็อกอินใหม่
     let tried = false; try { tried = sessionStorage.getItem('reauth') === '1'; sessionStorage.setItem('reauth', '1'); } catch (_) {}
     if (!tried) { location.reload(); return; }
+    return renderCenter('🔑', 'การเข้าสู่ระบบหมดอายุ', 'ปิดหน้านี้แล้วเปิดลิงก์ใหม่อีกครั้ง');
   }
   if (e.code === 'INACTIVE' || e.code === 'NOT_REGISTERED') { boot(); return; }
   toast(e.message || 'เกิดข้อผิดพลาด');
@@ -454,13 +467,21 @@ async function act(action, payload, msg) { await api(action, payload); if (msg) 
 async function boot() {
   try {
     if (!DEMO && !idToken) {
-      await liff.init({ liffId: CONFIG.LIFF_ID });
-      if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+      // ลิงก์ที่ค้าง ?code= จากการล็อกอินครั้งก่อน ทำให้ LIFF ค้าง → ล้างแล้วเริ่มใหม่
+      const clean = location.origin + location.pathname;
+      const initOk = await Promise.race([liff.init({ liffId: CONFIG.LIFF_ID }).then(() => true), new Promise(r => setTimeout(() => r(false), 15000))]).catch(() => false);
+      if (!initOk) { if (location.search) { location.replace(clean); return; } throw new Error('เชื่อมต่อ LINE ไม่สำเร็จ ลองเปิดลิงก์ใหม่อีกครั้ง'); }
+      if (!liff.isLoggedIn()) { liff.login({ redirectUri: clean }); return; }
+      if (/[?&]code=/.test(location.search)) history.replaceState(null, '', clean + location.hash);
+      // เปิดในเว็บเบราว์เซอร์ (คอม): ID token หมดอายุได้แม้ยังล็อกอินค้างไว้ → ล็อกอินใหม่ให้อัตโนมัติ
+      const dec = liff.getDecodedIDToken && liff.getDecodedIDToken();
+      if (!liff.isInClient() && (!dec || dec.exp * 1000 < Date.now() + 60000)) { relogin(); return; }
       idToken = liff.getIDToken();
       try { sessionStorage.removeItem('reauth'); } catch (_) {}
     }
     if (DEMO && Mock.who === 'NEW' && !Mock.consented) return renderConsent();
     const r = await api('me');
+    try { sessionStorage.removeItem('relogin'); sessionStorage.removeItem('reauth'); } catch (_) {}
     S.config = r.config; S.me = r.profile; buildCodes((S.me?.shops || [])[0]);
     try { const w = localStorage.getItem('hr_ws'); if (w && S.me && (S.me.role === 'admin' ? S.config.shops : S.me.shops).includes(w)) S.ws = w; } catch (_) {}
     if (!r.registered) return renderRegister();
