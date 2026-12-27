@@ -92,6 +92,9 @@ textarea{min-height:80px;resize:vertical}
 .checks{display:flex;flex-wrap:wrap;gap:6px}
 .checks label{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 12px;font-size:14px;display:flex;gap:6px;align-items:center;cursor:pointer}
 .checks input{accent-color:var(--acc)}
+.prow{display:flex;gap:6px;align-items:center;padding:5px 0;border-bottom:1px dashed var(--line)}
+.prow input{flex:1;min-width:70px}.prow select{width:auto;max-width:42%}
+.btn.danger{color:#b42318}
 .palette .fillbtn{background:var(--acc)!important;color:#fff!important;border-color:var(--acc)!important}
 .cb{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:14px}
 .cb input{accent-color:var(--acc);width:18px;height:18px}
@@ -894,7 +897,7 @@ MG.roster = async v => {
   S.R = R;
   const discard = fn => () => { if (Object.keys(S.pend).length && !confirm('มีช่องที่ยังไม่บันทึก ทิ้งการแก้ไขนี้?')) return; S.pend = {}; fn(); go(); };
   v.innerHTML = `${group ? `<div class="paysum small" style="margin:0 0 8px">📋 ตารางรวม <b>${esc(R.shops.join(' · '))}</b> — พนักงานวิ่งช่วยกันได้ แก้ช่องไหนจะบันทึกที่ร้านของคนนั้นให้เอง</div>` : ''}
-    <div class="weekbar"><button class="btn sm" id="rPrev">‹</button><div class="grow">${periodTxt(S.rPeriod)}</div><button class="btn sm" id="rNext">›</button><button class="btn sm" id="rPrint2" title="พิมพ์ตาราง">🖨️ พิมพ์</button></div>
+    <div class="weekbar"><button class="btn sm" id="rPrev">‹</button><div class="grow">${periodTxt(S.rPeriod)}</div><button class="btn sm" id="rNext">›</button><button class="btn sm" id="rPeople" title="เพิ่ม ลบ ย้าย จัดลำดับ เปลี่ยนชื่อ">👥 จัดคน</button><button class="btn sm" id="rPrint2" title="พิมพ์ตาราง">🖨️ พิมพ์</button></div>
     <div id="gridBox"></div>${legendHtml()}
     <p class="hint"><b>วิธีจัด:</b> เลือกรหัสด้านล่าง แล้วแตะช่องที่ต้องการ · แตะ<b>ชื่อพนักงาน</b>เพื่อเติมรหัสนั้นให้ทุกช่องที่ยังว่างในแถว · ไม่ได้เลือกรหัสแล้วแตะช่อง = ใส่เวลาพิเศษหรือหมายเหตุ</p>
     <div class="acts"><button class="btn" id="rPrint">🖨️ พิมพ์ตาราง</button><button class="btn" id="rPub">📣 แจ้งพนักงานว่าตารางเดือนนี้อัปเดต</button></div>`;
@@ -902,6 +905,7 @@ MG.roster = async v => {
   $('#rNext').onclick = discard(() => { S.rPeriod = shiftPeriod(S.rPeriod, 1); });
   const doPrint = () => { if (Object.keys(S.pend).length) return toast('มีช่องที่ยังไม่บันทึก กด "บันทึก" ก่อนพิมพ์'); printRoster(S.R); };
   $('#rPrint').onclick = doPrint; $('#rPrint2').onclick = doPrint;
+  $('#rPeople').onclick = () => { if (Object.keys(S.pend).length) return toast('มีช่องที่ยังไม่บันทึก กด "บันทึก" ก่อน'); openRosterPeople(); };
   $('#rPub').onclick = () => {
     if (Object.keys(S.pend).length) return toast('บันทึกตารางก่อนส่งแจ้งเตือน');
     const shopsPub = group ? R.editable : [S.mgShop];
@@ -968,6 +972,61 @@ function renderPalette() {
       go();
     } catch (e) { handleErr(e); sv.disabled = false; }
   };
+}
+
+/* จัดคนในตาราง: ลำดับแถว · เปลี่ยนชื่อเล่น · ย้ายร้าน · เอาออก · เพิ่มคน */
+async function openRosterPeople() {
+  const R = S.R, admin = S.me.role === 'admin';
+  const all = await api('listEmployees', {});
+  const full = id => all.find(e => e.emp_id === id) || {};
+  const secs = (R.sections || [{ shop: R.shop, title: R.shop, employees: R.employees }]).map(sec => ({ ...sec, employees: sec.employees.filter(e => full(e.emp_id).status === 'active') }));
+  const shopsHere = R.shops || [R.shop];
+  const inRoster = new Set(secs.flatMap(x => x.employees.map(e => e.emp_id)));
+  const addable = all.filter(e => e.status === 'active' && e.role !== 'admin' && !inRoster.has(e.emp_id));
+  const rowHtml = (e, sec) => `<div class="prow" data-id="${esc(e.emp_id)}" data-sec="${esc(sec.shop)}">
+      <button type="button" class="btn sm" data-mv="-1" title="ขึ้น">↑</button><button type="button" class="btn sm" data-mv="1" title="ลง">↓</button>
+      <input type="text" name="nick_${esc(e.emp_id)}" value="${esc(e.nickname)}" maxlength="30" title="ชื่อเล่นที่แสดงในตาราง">
+      ${admin && !sec.multi ? `<select name="shop_${esc(e.emp_id)}" title="ย้ายร้าน">${shopsHere.map(sh => `<option ${sh === sec.shop ? 'selected' : ''}>${esc(sh)}</option>`).join('')}<option value="__out">เอาออกจากตาราง</option></select>` : `<small class="mut">${esc(full(e.emp_id).shops?.join(', ') || '')}</small>`}
+    </div>`;
+  const f = modal({
+    title: '👥 จัดคนในตาราง', submit: 'บันทึก',
+    body: `<p class="hint">↑ ↓ เลื่อนลำดับแถว · แก้ชื่อเล่นในช่องได้เลย${admin ? ' · เปลี่ยนร้านเพื่อย้ายคน หรือเลือก "เอาออกจากตาราง"' : ''}</p>
+      ${secs.map(sec => `<div class="sec">${esc(sec.title || sec.shop)}</div><div class="plist" data-sec="${esc(sec.shop)}">${sec.employees.map(e => rowHtml(e, sec)).join('') || '<div class="mut small">ยังไม่มีคน</div>'}</div>`).join('')}
+      ${admin ? `<div class="sec">เพิ่มคนเข้าตาราง</div>
+        <div class="row" style="gap:8px">${addable.length ? `<select name="add_emp" style="flex:2"><option value="">— เลือกพนักงานจากร้านอื่น —</option>${addable.map(e => `<option value="${esc(e.emp_id)}">${esc(e.nickname)} · ${esc(e.shops.join(', '))}</option>`).join('')}</select>
+          <select name="add_shop" style="flex:1">${shopsHere.map(sh => `<option>${esc(sh)}</option>`).join('')}</select>` : '<span class="mut small">ทุกคนอยู่ในตารางแล้ว</span>'}</div>
+        <button type="button" class="btn sm" id="pNew" style="margin-top:8px">+ พนักงานใหม่</button>` : ''}
+      <p class="hint">ลบรายชื่อถาวร หรือปิดบัญชีคนลาออก ทำได้ที่เมนู "พนักงาน"</p>`,
+    onOpen: fm => {
+      fm.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => {
+        const row = b.closest('.prow'), dir = +b.dataset.mv, sib = dir < 0 ? row.previousElementSibling : row.nextElementSibling;
+        if (!sib || !sib.classList.contains('prow')) return;
+        dir < 0 ? sib.before(row) : sib.after(row);
+      });
+      const nb = fm.querySelector('#pNew'); if (nb) nb.onclick = () => { fm.closest('.ov')?.remove(); openEmpForm(null); };
+    },
+    onSubmit: async (d, fm) => {
+      const ids = [...fm.querySelectorAll('.prow')].map(r => r.dataset.id);
+      const jobs = [];
+      fm.querySelectorAll('.prow').forEach(r => {
+        const id = r.dataset.id, e = full(id), body = {};
+        const nk = (d['nick_' + id] || '').trim();
+        if (nk && nk !== e.nickname) body.nickname = nk;
+        const to = d['shop_' + id];
+        if (admin && to && to !== r.dataset.sec) {
+          let shops = (e.shops || []).filter(x => x !== r.dataset.sec);
+          if (to !== '__out' && !shops.includes(to)) shops.unshift(to);
+          if (!shops.length) throw new Error(`${e.nickname} จะไม่มีร้านเหลือ ถ้าลาออกแล้ว ให้ปิดบัญชีที่เมนู "พนักงาน"`);
+          body.shops = shops;
+        }
+        if (Object.keys(body).length) jobs.push({ emp_id: id, ...body });
+      });
+      if (d.add_emp) { const e = full(d.add_emp); jobs.push({ emp_id: e.emp_id, shops: [d.add_shop, ...e.shops.filter(x => x !== d.add_shop)] }); ids.push(e.emp_id); }
+      for (const j of jobs) await api('updateEmployee', j);
+      await api('setOrder', { ids });
+      toast(`บันทึกแล้ว${jobs.length ? ` · แก้ ${jobs.length} คน` : ''}`); go();
+    },
+  });
 }
 
 /* ลงทั้งเดือน: เลือกกะ + คน + วันหยุดประจำสัปดาห์ → เติมทุกวันในเดือน (ยังไม่บันทึกจนกดบันทึก) */
@@ -1132,7 +1191,8 @@ MG.people = async v => {
         ${e.status === 'pending' ? `<button class="btn sm okb" data-on="${e.emp_id}">อนุมัติ</button>` : ''}
         <button class="btn sm" data-ed="${e.emp_id}">แก้ไขข้อมูล</button>
         ${e.status === 'active' ? `<button class="btn sm ghost" data-off="${e.emp_id}" data-n="${esc(e.nickname)}">ลาออก / ปิดบัญชี</button>` : ''}
-        ${e.status === 'inactive' ? `<button class="btn sm" data-on="${e.emp_id}">เปิดใช้งานอีกครั้ง</button>` : ''}</div>` : ''}</div>`;
+        ${e.status === 'inactive' ? `<button class="btn sm" data-on="${e.emp_id}">เปิดใช้งานอีกครั้ง</button>` : ''}
+        ${admin ? `<button class="btn sm ghost danger" data-del="${e.emp_id}" data-n="${esc(e.nickname)}">ลบ</button>` : ''}</div>` : ''}</div>`;
     }).join('') || '<div class="empty">ยังไม่มีพนักงาน กด "+ เพิ่มพนักงาน" หรือวางรายชื่อจาก Excel</div>');
   $('#empNew').onclick = () => openEmpForm(null);
   $('#empBulk').onclick = openBulkEmp;
@@ -1147,6 +1207,11 @@ MG.people = async v => {
       toast(r.futureShifts ? `ปิดแล้ว — ยังมีกะล่วงหน้า ${r.futureShifts} กะ ต้องจัดคนแทน` : 'ปิดบัญชีแล้ว'); go();
     }));
   v.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => openEmpForm(list.find(x => x.emp_id === b.dataset.ed)));
+  v.querySelectorAll('[data-del]').forEach(b => b.onclick = () => confirmBox(`ลบ ${b.dataset.n} ออกจากระบบ?`,
+    'ใช้กับรายชื่อที่ใส่ผิดหรือทดลอง: ลบรายชื่อพร้อมกะ ใบลา และคำขอสลับวันหยุดของคนนี้ <b>กู้คืนไม่ได้</b><br>ถ้าเป็นพนักงานที่ลาออก ให้กด "ลาออก / ปิดบัญชี" แทน ประวัติจะยังอยู่', 'ลบถาวร', 'danger', async () => {
+      const r = await api('deleteEmployee', { emp_id: b.dataset.del });
+      toast(`ลบแล้ว${r.removedShifts ? ` (ลบกะ ${r.removedShifts} กะ)` : ''}`); go();
+    }));
 };
 
 /* ฟอร์มพนักงาน (ใช้ทั้งเพิ่มใหม่และแก้ไข) */
@@ -1560,6 +1625,7 @@ const Mock = (() => {
     ? CODES.filter(c => KAEN_CODES.includes(c.code)).map(c => c.code === 'A' ? { ...c, start: '10:30', end: '21:00', label: 'กะเดียว' } : c)
     : CODES.map(c => sh === 'Hiiahim' && c.code === 'A' ? { ...c, start: '09:00', end: '17:30' } : sh === 'Hiiahim' && c.code === 'B' ? { ...c, start: '10:00', end: '19:00' } : c)]));
   const CLOSED = { Kaen: [2] }, GROUP = ['Cocoon', 'Nueanonglai', 'Hiiahim'];
+  const mockOrd = (a, b) => { const k = e => (e.sort_order ? +e.sort_order : 1e6 + emps.indexOf(e)); return k(a) - k(b); };
   const HOL_BY_SHOP = Object.fromEntries(shops.map(sh => [sh, sh === 'Nueanonglai' ? { ...HOL, '2026-12-25': 'วันหยุดร้าน' } : HOL]));
   const cd = (c, shop) => (CODES_BY_SHOP[shop] || CODES).find(x => x.code === c);
   const shifts = [];
@@ -1681,7 +1747,7 @@ const Mock = (() => {
       const sh = shifts.filter(s => (s.shop === p.shop || s.from_shop === p.shop) && s.date >= from && s.date <= to);
       const ids = new Set(sh.map(s => s.emp_id));
       return { shop: p.shop, period: p.period, from, to, mFrom, mTo, canEdit: mgr, shifts: sh, closed: CLOSED[p.shop] || [],
-        employees: emps.filter(e => ids.has(e.emp_id) || (e.status === 'active' && e.role !== 'admin' && e.shops.includes(p.shop)))
+        employees: emps.filter(e => ids.has(e.emp_id) || (e.status === 'active' && e.role !== 'admin' && e.shops.includes(p.shop))).sort(mockOrd)
           .map(e => ({ emp_id: e.emp_id, nickname: e.nickname, name: mgr ? e.name : '', position: e.position, status: e.status })),
         leaves: leaves.filter(l => l.status === 'approved' && l.shop === p.shop && l.start_date <= to && l.end_date >= from).map(l => ({ ...l, type: mgr ? l.type : 'ลา' })),
         pending: [].concat(
@@ -1701,7 +1767,7 @@ const Mock = (() => {
         if (own.length > 1) return multi.employees.push({ ...e, home: own[0] });
         const home = own[0] || (sh.find(s => s.emp_id === e.emp_id) || {}).shop; const sec = sections.find(x => x.shop === home); if (sec) sec.employees.push({ ...e, home }); });
       if (multi.employees.length) sections.push(multi);
-      sections.forEach(x => x.employees.sort((a, b) => emps.findIndex(z => z.emp_id === a.emp_id) - emps.findIndex(z => z.emp_id === b.emp_id)));
+      sections.forEach(x => x.employees.sort((a, b) => mockOrd(E(a.emp_id), E(b.emp_id))));
       return { group: true, shops: grp, period: p.period, from: parts[0].from, to: parts[0].to, mFrom: parts[0].mFrom, mTo: parts[0].mTo, sections, employees: em, shifts: sh,
         leaves: [].concat(...parts.map(R => R.leaves)), pending: [].concat(...parts.map(R => R.pending)), editable: grp.filter(x => can(me, x)), closed: [] };
     },
@@ -1841,8 +1907,17 @@ const Mock = (() => {
     createAnnouncement: (p, me) => { if (!p.title) fail('ใส่หัวข้อประกาศ'); anns.unshift({ ann_id: nid('N'), created_at: now(), shop: p.shop, title: p.title, body: p.body || '', pinned: p.pinned ? 'TRUE' : 'FALSE', author_id: me.emp_id, expires: p.expires || '', active: 'TRUE' }); return true; },
     deleteAnnouncement: p => { anns.find(a => a.ann_id === p.ann_id).active = 'FALSE'; return true; },
     listEmployees: (p, me) => { const o = { pending: 0, active: 1, inactive: 2 }; return emps.filter(e => me.role === 'admin' || e.shops.some(s => me.shops.includes(s))).filter(e => !p.shop || e.shops.includes(p.shop)).sort((x, y) => o[x.status] - o[y.status]).map(e => { const c = clone(e); delete c.base_salary; delete c.bank_name; delete c.bank_account; return c; }); },
+    setOrder: (p) => { (p.ids || []).forEach((id, i) => { const e = E(id); if (e) e.sort_order = i + 1; }); return { ok: true }; },
+    deleteEmployee: (p, me) => {
+      if (me.role !== 'admin') fail('เฉพาะแอดมินลบพนักงานได้');
+      if (slips.some(x => x.emp_id === p.emp_id)) fail('คนนี้มีสลิปเงินเดือนแล้ว ลบไม่ได้ ให้กด "ลาออก / ปิดบัญชี" แทน (ประวัติจะยังอยู่)');
+      const n = shifts.filter(x => x.emp_id === p.emp_id).length;
+      for (let i = shifts.length - 1; i >= 0; i--) if (shifts[i].emp_id === p.emp_id) shifts.splice(i, 1);
+      emps.splice(emps.findIndex(e => e.emp_id === p.emp_id), 1);
+      return { removedShifts: n };
+    },
     updateEmployee: (p, me) => {
-      const e = E(p.emp_id); if (p.status) e.status = p.status;
+      const e = E(p.emp_id); if (p.status) e.status = p.status; if (p.nickname) e.nickname = p.nickname; if (me.role === 'admin' && Array.isArray(p.shops) && p.shops.length) e.shops = p.shops;
       if (p.position !== undefined) e.position = p.position; if (p.probation_date !== undefined) e.probation_date = p.probation_date;
       if (me.role === 'admin' && p.base_salary !== undefined) e.base_salary = p.base_salary;
       ['emp_code', 'department', 'name', 'nickname', 'phone', 'start_date'].forEach(k => { if (p[k] !== undefined) e[k] = p[k]; }); if (me.role === 'admin' && p.pay_shop !== undefined) e.pay_shop = p.pay_shop; if (me.role === 'admin' && p.fixed_pay !== undefined) e.fixed_pay = p.fixed_pay; if (me.role === 'admin' && p.sso !== undefined) e.sso = p.sso; if (me.role === 'admin') ['bank_name', 'bank_account'].forEach(k => { if (p[k] !== undefined) e[k] = p[k]; }); if (me.role === 'admin' && p.leave_quota !== undefined) e.leave_quota = p.leave_quota;
